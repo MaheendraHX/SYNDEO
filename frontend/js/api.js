@@ -24,14 +24,23 @@
       });
     } catch {
       throw new Error(
-        "Cannot reach SYNDEO's backend. Check that Spring Boot is running on port 8080."
+        "Could not connect to SYNDEO's server. It may be starting up or temporarily unavailable. Please try again shortly."
       );
     }
 
     const contentType = response.headers.get("content-type") || "";
-    const data = contentType.includes("application/json")
-      ? await response.json()
-      : null;
+    let data = null;
+    if (contentType.includes("application/json")) {
+      try {
+        data = await response.json();
+      } catch (error) {
+        if (response.ok) {
+          throw new Error("SYNDEO returned an unreadable response.", {
+            cause: error
+          });
+        }
+      }
+    }
 
     if (!response.ok) {
       const error = new Error(

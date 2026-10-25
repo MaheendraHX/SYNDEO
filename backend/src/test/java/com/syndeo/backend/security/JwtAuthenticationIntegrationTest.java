@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -20,16 +21,19 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.crypto.SecretKey;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.Date;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -40,8 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
                 "spring.datasource.username=sa",
                 "spring.datasource.password=",
                 "spring.datasource.driver-class-name=org.h2.Driver",
-                "spring.flyway.enabled=false",
-                "logging.level.org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration=OFF"
+                "spring.flyway.enabled=false"
         })
 @Import(JwtAuthenticationIntegrationTest.ProtectedTestController.class)
 class JwtAuthenticationIntegrationTest {
@@ -63,6 +66,9 @@ class JwtAuthenticationIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @BeforeEach
     void setUpUsers() {
@@ -99,6 +105,89 @@ class JwtAuthenticationIntegrationTest {
                 .count();
 
         assertEquals(0, servletRegistrations);
+    }
+
+    @Test
+    void doesNotCreateUnusedGeneratedUserDetailsService() {
+        assertTrue(applicationContext
+                .getBeansOfType(UserDetailsService.class)
+                .isEmpty());
+    }
+
+    @Test
+    void allowsGitHubPagesRegistrationPreflight() {
+        String origin = "https://maheendrahx.github.io";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setOrigin(origin);
+        headers.setAccessControlRequestMethod(HttpMethod.POST);
+        headers.setAccessControlRequestHeaders(List.of("content-type"));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "http://localhost:" + port + "/api/auth/register",
+                HttpMethod.OPTIONS,
+                new HttpEntity<>(headers),
+                String.class);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(
+                origin,
+                response.getHeaders().getFirst("Access-Control-Allow-Origin"));
+        assertTrue(response.getHeaders()
+                .getFirst("Access-Control-Allow-Methods")
+                .contains("POST"));
+        assertTrue(response.getHeaders()
+                .getFirst("Access-Control-Allow-Headers")
+                .toLowerCase()
+                .contains("content-type"));
+    }
+
+    @Test
+    void rejectsUnapprovedCorsOrigin() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setOrigin("https://unapproved.example");
+        headers.setAccessControlRequestMethod(HttpMethod.POST);
+        headers.setAccessControlRequestHeaders(List.of("content-type"));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "http://localhost:" + port + "/api/auth/register",
+                HttpMethod.OPTIONS,
+                new HttpEntity<>(headers),
+                String.class);
+
+        assertEquals(403, response.getStatusCode().value());
+    }
+
+    @Test
+    void registrationValidationIsPublicWithoutJwt() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "http://localhost:" + port + "/api/auth/register",
+                HttpMethod.POST,
+                new HttpEntity<>("""
+                {
+                  "email": "not-an-email",
+                  "password": "short",
+                  "displayName": "",
+                  "accountType": ""
+                }
+                """, headers),
+                String.class);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void loginIsPublicWithoutJwtAndRejectsInvalidCredentials() {
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                "http://localhost:" + port + "/api/auth/login",
+                new LoginRequest("unknown@example.com", "IncorrectPassword123!"),
+                String.class);
+
+        assertEquals(401, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("INVALID_CREDENTIALS"));
     }
 
     @Test

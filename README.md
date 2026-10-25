@@ -104,9 +104,10 @@ Requirements: Java 25 and a MySQL 8.0.16+ server. Maven is not required because 
 
 For a new, dedicated, empty development database only, first review the migration files under `backend/src/main/resources/db/migration/` and arrange an appropriate backup before making database changes. The database must be created separately; the application does not create the database itself.
 
-Set the environment variables in PowerShell for the current terminal. Use credentials configured on your own MySQL server:
+Set the environment variables in PowerShell for the current terminal. The JDBC URL is required so a missing production setting cannot silently fall back to localhost. For local development, set it explicitly to your local MySQL URL. Use credentials configured on your own MySQL server.
 
 ```powershell
+$env:SYNDEO_DB_URL = "jdbc:mysql://localhost:3306/syndeo?sslMode=DISABLED&serverTimezone=UTC&allowPublicKeyRetrieval=true"
 $env:SYNDEO_DB_USERNAME = "your_local_mysql_username"
 $env:SYNDEO_DB_PASSWORD = "your_local_mysql_password"
 $env:SYNDEO_JWT_SECRET = [Convert]::ToBase64String(
@@ -120,8 +121,13 @@ Optional settings:
 
 | Variable | Purpose |
 | --- | --- |
-| `SYNDEO_DB_URL` | Database JDBC URL; defaults to the local `syndeo` database |
+| `SYNDEO_DB_URL` | Required JDBC URL for the target MySQL database |
+| `SYNDEO_DB_USERNAME` | MySQL database username |
+| `SYNDEO_DB_PASSWORD` | MySQL database password |
+| `SYNDEO_JWT_SECRET` | Base64-encoded secret used to sign JWTs |
 | `SERVER_PORT` | HTTP port; defaults to `8080` |
+
+On Render, configure `SYNDEO_DB_URL` privately with the Aiven JDBC URL using `sslMode=REQUIRED`; Spring Boot listens on Render's `PORT` value when supplied.
 
 From the repository root, run the backend tests without starting the application:
 
