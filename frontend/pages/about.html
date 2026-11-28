@@ -49,8 +49,8 @@
       <p class="eyebrow">02 / CURRENT IMPLEMENTATION</p>
       <h2 id="implementation-title">What the application currently supports</h2>
       <div class="about-copy">
-        <p>The backend and web interface currently include account registration and sign-in, authenticated profile loading and editing, profile discovery with search and filters, circle membership, project membership, and project task creation and updates. Profile photos are stored in the current browser and are not uploaded to the server. Circle tags are not persisted because the database schema has no tags field.</p>
-        <p>Discovery currently lists eligible active profiles and applies profile search and filters; it does not calculate or rank recommendations. The database contains a recommendation-log schema, but a recommendation engine and recommendation API are not implemented.</p>
+        <p>The backend and web interface currently include account registration and sign-in, authenticated profile loading and editing, profile discovery with search and filters, circle and project invitations, circle and project membership, and project task creation and updates. Profile photos are stored in the current browser and are not uploaded to the server. Circle tags are not persisted because the database schema has no tags field.</p>
+        <p>Skill recommendations rank active profiles by shared skills using a Jaccard similarity score. Recommendation scores and their shared-skill explanations are recorded for analysis. Persistent direct messaging is not currently implemented.</p>
       </div>
     </section>
 

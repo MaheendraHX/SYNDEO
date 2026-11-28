@@ -35,7 +35,7 @@
       <p>Explore collaboration profiles and compare skills, interests, goals, and availability.</p>
     </header>
 
-    <p class="info-note" role="note"><strong>Profile discovery.</strong> Profiles shown here are provided by active SYNDEO accounts. Results are not ranked recommendations.</p>
+    <p class="info-note" role="note"><strong>Profile discovery.</strong> Search active SYNDEO profiles or view skill-based matches ranked by shared skills.</p>
     <p class="app-message" id="app-message" role="status" aria-live="polite"></p>
 
     <section aria-labelledby="discovery-results-title">
@@ -54,6 +54,7 @@
           <select id="interest-filter"><option value="">Any interest</option></select>
         </div>
       </div>
+      <button class="button button-outline recommendation-toggle" id="load-recommendations" type="button" aria-pressed="false">Show skill recommendations</button>
       <p class="app-help" id="result-count" aria-live="polite"></p>
       <div class="collaborator-list" id="collaborator-list"></div>
     </section>

@@ -44,16 +44,17 @@
   }
 
   function announce(text, state) {
-    if (!message) return;
+  if (!message) return;
 
-    message.textContent = text;
+  message.textContent = text;
+  message.hidden = !text;
 
-    if (state) {
-      message.dataset.state = state;
-    } else {
-      delete message.dataset.state;
-    }
+  if (state) {
+    message.dataset.state = state;
+  } else {
+    delete message.dataset.state;
   }
+}
 
   function photoStorageKey(userId) {
     return `syndeo.profile.photo.v1.${userId}`;
@@ -615,6 +616,17 @@
     parent.append(tags);
   }
 
+  function recommendationReason(recommendation) {
+    const explanation = JSON.parse(recommendation.explanation);
+    const sharedSkills = Array.isArray(explanation.sharedSkills)
+      ? explanation.sharedSkills.filter((skill) => typeof skill === "string")
+      : [];
+
+    return sharedSkills.length
+      ? `Matched because both profiles list ${sharedSkills.join(", ")}.`
+      : "No shared skills were included in this recommendation.";
+  }
+
   function showLoginPrompt(container, rejected = false) {
     const empty = makeElement("div", "empty-state");
     empty.append(
@@ -652,6 +664,10 @@
   // DISCOVERY
   // ============================================================
 
+   // ============================================================
+  // DISCOVERY
+  // ============================================================
+
   function setupDiscovery() {
     const list = document.querySelector("#collaborator-list");
     if (!list) return;
@@ -662,20 +678,499 @@
     const dialog = document.querySelector("#detail-dialog");
     const detailBody = document.querySelector("#detail-body");
     const resultCount = document.querySelector("#result-count");
+    const recommendationButton = document.querySelector("#load-recommendations");
+
     let profiles = [];
     let requestNumber = 0;
     let searchTimer;
+    let activeDiscoveryPersonId = null;
+    let recommendationMode = false;
+    let invitationTargetError = null;
+    let invitationTargets = { circles: [], projects: [] };
+
+    // ------------------------------------------------------------
+    // INVITATION PANEL
+    // ------------------------------------------------------------
+
+    const invitationPanel = makeElement("section", "invitation-panel");
+    invitationPanel.setAttribute("aria-labelledby", "invitation-panel-title");
+
+    const invitationHeading = makeElement("h2", "", "Invitations");
+    invitationHeading.id = "invitation-panel-title";
+    invitationPanel.append(invitationHeading);
+
+    const invitationMessage = makeElement("p", "app-message");
+    invitationMessage.setAttribute("role", "status");
+    invitationMessage.setAttribute("aria-live", "polite");
+    invitationMessage.hidden = true;
+    invitationPanel.append(invitationMessage);
+
+    function showInvitationPanelMessage(text, state = "success") {
+      invitationMessage.textContent = text;
+      invitationMessage.dataset.state = state;
+      invitationMessage.hidden = !text;
+    }
+
+    const incomingContainer = makeElement("div", "invitation-group");
+    incomingContainer.append(makeElement("h3", "", "Received"));
+
+    const incomingList = makeElement("div", "invitation-list");
+    incomingContainer.append(incomingList);
+
+    const outgoingContainer = makeElement("div", "invitation-group");
+    outgoingContainer.append(makeElement("h3", "", "Sent"));
+
+    const outgoingList = makeElement("div", "invitation-list");
+    outgoingContainer.append(outgoingList);
+
+    invitationPanel.append(incomingContainer, outgoingContainer);
+
+    const discoverySection = list.closest("section");
+
+    if (discoverySection?.parentNode) {
+      discoverySection.parentNode.insertBefore(
+        invitationPanel,
+        discoverySection
+      );
+    }
+
+    function invitationTargetName(invitation) {
+      if (invitation.circleName) {
+        return `Circle: ${invitation.circleName}`;
+      }
+
+      if (invitation.projectName) {
+        return `Project: ${invitation.projectName}`;
+      }
+
+      return "Collaboration invitation";
+    }
+
+    function renderInvitationRows(container, items, direction) {
+      container.replaceChildren();
+
+      if (!items.length) {
+        container.append(
+          makeElement(
+            "p",
+            "app-help",
+            direction === "incoming"
+              ? "You have no incoming invitations."
+              : "You have not sent any invitations yet."
+          )
+        );
+        return;
+      }
+
+      items.forEach((invitation) => {
+        const card = makeElement("article", "collaborator-card");
+        const details = makeElement("div", "collaborator-main");
+
+        const otherPerson =
+          direction === "incoming"
+            ? invitation.senderName
+            : invitation.recipientName;
+
+        details.append(
+          makeElement("h4", "", otherPerson || "SYNDEO member"),
+          makeElement(
+            "p",
+            "collaborator-meta",
+            invitationTargetName(invitation)
+          ),
+          makeElement(
+            "p",
+            "app-help",
+            `Status: ${String(
+              invitation.status || "UNKNOWN"
+            ).toLowerCase()}`
+          )
+        );
+
+        card.append(details);
+
+        if (
+          direction === "incoming" &&
+          invitation.status === "PENDING"
+        ) {
+          const actions = makeElement("div", "collaborator-actions");
+
+          const acceptButton = makeElement("button", "button", "Accept");
+          acceptButton.type = "button";
+
+          const declineButton = makeElement(
+            "button",
+            "button button-subtle",
+            "Decline"
+          );
+          declineButton.type = "button";
+
+          acceptButton.addEventListener("click", async () => {
+            acceptButton.disabled = true;
+            declineButton.disabled = true;
+
+            showInvitationPanelMessage("Accepting invitation…");
+
+            try {
+              await window.SyndeoAPI.acceptInvitation(invitation.id);
+
+              showInvitationPanelMessage("Invitation accepted.");
+              await loadInvitations();
+            } catch (error) {
+              showInvitationPanelMessage(
+                error.message || "Could not accept this invitation.",
+                "error"
+              );
+
+              acceptButton.disabled = false;
+              declineButton.disabled = false;
+            }
+          });
+
+          declineButton.addEventListener("click", async () => {
+            acceptButton.disabled = true;
+            declineButton.disabled = true;
+
+            showInvitationPanelMessage("Declining invitation…");
+
+            try {
+              await window.SyndeoAPI.declineInvitation(invitation.id);
+
+              showInvitationPanelMessage("Invitation declined.");
+              await loadInvitations();
+            } catch (error) {
+              showInvitationPanelMessage(
+                error.message || "Could not decline this invitation.",
+                "error"
+              );
+
+              acceptButton.disabled = false;
+              declineButton.disabled = false;
+            }
+          });
+
+          actions.append(acceptButton, declineButton);
+          card.append(actions);
+        }
+
+        container.append(card);
+      });
+    }
+
+    async function loadInvitations() {
+      if (!window.SyndeoAPI?.getToken()) {
+        showInvitationPanelMessage(
+          "Sign in to view and manage invitations.",
+          "error"
+        );
+
+        incomingList.replaceChildren();
+        outgoingList.replaceChildren();
+        return;
+      }
+
+      try {
+        const [incoming, outgoing] = await Promise.all([
+          window.SyndeoAPI.getIncomingInvitations(),
+          window.SyndeoAPI.getOutgoingInvitations()
+        ]);
+
+        renderInvitationRows(
+          incomingList,
+          Array.isArray(incoming) ? incoming : [],
+          "incoming"
+        );
+
+        renderInvitationRows(
+          outgoingList,
+          Array.isArray(outgoing) ? outgoing : [],
+          "outgoing"
+        );
+
+        // Do not clear the feedback message here. Doing so would erase
+        // success messages immediately after accepting or sending an invite.
+      } catch (error) {
+        showInvitationPanelMessage(
+          error.message || "Could not load invitations. Please try again.",
+          "error"
+        );
+      }
+    }
+
+    async function loadInvitationTargets() {
+      invitationTargetError = null;
+
+      try {
+        const [circles, projects] = await Promise.all([
+          window.SyndeoAPI.getCircles(),
+          window.SyndeoAPI.getProjects()
+        ]);
+
+        invitationTargets = {
+          circles: Array.isArray(circles)
+            ? circles.filter((circle) => circle.membershipStatus === "ACTIVE")
+            : [],
+          projects: Array.isArray(projects)
+            ? projects.filter((project) => project.member)
+            : []
+        };
+      } catch (error) {
+        console.error("Could not load invitation destinations.", error);
+        invitationTargetError =
+          error?.message || "Could not load invitation destinations.";
+
+        invitationTargets = {
+          circles: [],
+          projects: []
+        };
+      }
+    }
+
+    // ------------------------------------------------------------
+    // INVITATION CONTROLS INSIDE THE PROFILE DIALOG
+    // ------------------------------------------------------------
+
+    function addInvitationControls(person) {
+      const section = makeElement("section", "invitation-controls");
+
+      const feedback = makeElement("p", "app-message");
+      feedback.setAttribute("role", "status");
+      feedback.setAttribute("aria-live", "polite");
+      feedback.hidden = true;
+
+      function showMessage(text, state = "success") {
+        feedback.textContent = text;
+        feedback.dataset.state = state;
+        feedback.hidden = !text;
+      }
+
+      section.append(
+        makeElement("h3", "", "Invite to collaborate"),
+        makeElement(
+          "p",
+          "app-help",
+          "Choose a circle or project to invite this person to collaborate."
+        )
+      );
+
+      if (invitationTargetError) {
+        const errorMessage = makeElement(
+          "p",
+          "app-message",
+          invitationTargetError
+        );
+        errorMessage.setAttribute("role", "alert");
+        section.append(errorMessage);
+      } else {
+        section.append(makeElement(
+          "p",
+          "app-help",
+          "You can invite from circles and projects where you are already a member."
+        ));
+      }
+
+      // Circle destination
+      const circleLabel = makeElement("label", "", "Circle");
+      const circleSelect = makeElement(
+        "select",
+        "invitation-circle-select"
+      );
+
+      circleSelect.append(new Option("Choose a circle", ""));
+
+      invitationTargets.circles.forEach((circle) => {
+        circleSelect.add(
+          new Option(
+            circle.name || `Circle ${circle.id}`,
+            String(circle.id)
+          )
+        );
+      });
+
+      circleLabel.append(circleSelect);
+
+      const circleButton = makeElement(
+        "button",
+        "button",
+        "Invite to circle"
+      );
+
+      circleButton.type = "button";
+      circleButton.disabled = invitationTargets.circles.length === 0;
+
+      circleButton.addEventListener("click", async () => {
+        if (!circleSelect.value) {
+          showMessage("Choose a circle first.", "error");
+          return;
+        }
+
+        circleButton.disabled = true;
+        circleButton.setAttribute("aria-busy", "true");
+
+        try {
+          await window.SyndeoAPI.createInvitation({
+            recipientUserId: person.id,
+            circleId: Number(circleSelect.value)
+          });
+
+          showMessage("Circle invitation sent successfully.");
+          await loadInvitations();
+        } catch (error) {
+          const errorMessage = String(error?.message || "");
+          const normalized = errorMessage.toLowerCase();
+
+          if (
+            normalized.includes("already an active circle member") ||
+            normalized.includes("already a member")
+          ) {
+            showMessage(
+              "This person is already a member of this circle.",
+              "error"
+            );
+          } else if (
+            normalized.includes("pending") ||
+            normalized.includes("already been sent") ||
+            normalized.includes("duplicate")
+          ) {
+            showMessage(
+              "An invitation has already been sent to this person.",
+              "error"
+            );
+          } else {
+            showMessage(
+              errorMessage ||
+                "Could not send the circle invitation. Please try again.",
+              "error"
+            );
+          }
+        } finally {
+          circleButton.disabled =
+            invitationTargets.circles.length === 0;
+          circleButton.removeAttribute("aria-busy");
+        }
+      });
+
+      // Project destination
+      const projectLabel = makeElement("label", "", "Project");
+      const projectSelect = makeElement(
+        "select",
+        "invitation-project-select"
+      );
+
+      projectSelect.append(new Option("Choose a project", ""));
+
+      invitationTargets.projects.forEach((project) => {
+        projectSelect.add(
+          new Option(
+            project.name || `Project ${project.id}`,
+            String(project.id)
+          )
+        );
+      });
+
+      projectLabel.append(projectSelect);
+
+      const projectButton = makeElement(
+        "button",
+        "button",
+        "Invite to project"
+      );
+
+      projectButton.type = "button";
+      projectButton.disabled = invitationTargets.projects.length === 0;
+
+      projectButton.addEventListener("click", async () => {
+        if (!projectSelect.value) {
+          showMessage("Choose a project first.", "error");
+          return;
+        }
+
+        projectButton.disabled = true;
+        projectButton.setAttribute("aria-busy", "true");
+
+        try {
+          await window.SyndeoAPI.createInvitation({
+            recipientUserId: person.id,
+            projectId: Number(projectSelect.value)
+          });
+
+          showMessage("Project invitation sent successfully.");
+          await loadInvitations();
+        } catch (error) {
+          const errorMessage = String(error?.message || "");
+          const normalized = errorMessage.toLowerCase();
+
+          if (
+            normalized.includes("already an active project member") ||
+            normalized.includes("already a member")
+          ) {
+            showMessage(
+              "This person is already a member of this project.",
+              "error"
+            );
+          } else if (
+            normalized.includes("pending") ||
+            normalized.includes("already been sent") ||
+            normalized.includes("duplicate")
+          ) {
+            showMessage(
+              "An invitation has already been sent to this person.",
+              "error"
+            );
+          } else {
+            showMessage(
+              errorMessage ||
+                "Could not send the project invitation. Please try again.",
+              "error"
+            );
+          }
+        } finally {
+          projectButton.disabled =
+            invitationTargets.projects.length === 0;
+          projectButton.removeAttribute("aria-busy");
+        }
+      });
+
+      section.append(
+        circleLabel,
+        circleButton,
+        projectLabel,
+        projectButton,
+        feedback
+      );
+
+      detailBody.append(section);
+    }
+
+    // ------------------------------------------------------------
+    // PROFILE DETAILS
+    // ------------------------------------------------------------
 
     function openPerson(person) {
+      activeDiscoveryPersonId = person.id;
       detailBody.replaceChildren();
 
       const heading = makeElement("h2", "", person.name);
       heading.id = "detail-title";
 
-      detailBody.append(heading, makeElement("p", "", person.bio || "No bio provided."));
+      detailBody.append(
+        heading,
+        makeElement("p", "", person.bio || "No bio provided.")
+      );
 
       appendProfileTags(detailBody, "Skills they bring", person.skills);
       appendProfileTags(detailBody, "Interests", person.interests);
+
+      if (recommendationMode) {
+        detailBody.append(
+          makeElement("h3", "", "Why this is a match"),
+          makeElement(
+            "p",
+            "fit-note",
+            `${person.matchScore.toFixed(1)}% skill similarity. ${person.recommendationReason}`
+          )
+        );
+      }
 
       detailBody.append(
         makeElement("h3", "", "Experience"),
@@ -700,34 +1195,81 @@
       const circleLink = makeElement("a", "button", "Explore circles");
       circleLink.href = "circles.html";
       circleLink.dataset.pageTransition = "";
-
       detailBody.append(circleLink);
+
+      const invitationLoadingNote = makeElement(
+        "p",
+        "app-help",
+        "Loading invitation options…"
+      );
+
+      detailBody.append(invitationLoadingNote);
+
+      const dialogPersonId = person.id;
 
       if (typeof dialog.showModal === "function") {
         dialog.showModal();
       }
+
+      loadInvitationTargets().then(() => {
+        if (
+          !dialog.open ||
+          !detailBody.contains(invitationLoadingNote) ||
+          String(activeDiscoveryPersonId) !== String(dialogPersonId)
+        ) {
+          return;
+        }
+
+        invitationLoadingNote.remove();
+        addInvitationControls(person);
+      });
     }
+
+    // ------------------------------------------------------------
+    // PROFILE CARDS
+    // ------------------------------------------------------------
 
     function renderPeople() {
       list.replaceChildren();
+
       resultCount.textContent =
-        `${profiles.length} ${profiles.length === 1 ? "profile" : "profiles"}`;
+        recommendationMode
+          ? `${profiles.length} ${
+              profiles.length === 1
+                ? "skill recommendation"
+                : "skill recommendations"
+            }`
+          : `${profiles.length} ${
+              profiles.length === 1 ? "profile" : "profiles"
+            }`;
+
       if (!profiles.length) {
         const empty = makeElement("div", "empty-state");
+
         empty.append(
-          makeElement("h2", "", "No profiles match those filters."),
+          makeElement(
+            "h2",
+            "",
+            recommendationMode
+              ? "No skill matches yet."
+              : "No profiles match those filters."
+          ),
           makeElement(
             "p",
             "",
-            "Try another search or clear one of the filters."
+            recommendationMode
+              ? "Add skills to your profile or try discovery search to meet more collaborators."
+              : "Try another search or clear one of the filters."
           )
         );
+
         list.append(empty);
         return;
       }
 
       profiles.forEach((person) => {
         const card = makeElement("article", "collaborator-card");
+
         const initials = person.name
           .split(/\s+/)
           .filter(Boolean)
@@ -735,9 +1277,12 @@
           .map((part) => part[0])
           .join("")
           .toUpperCase();
+
         const avatar = makeElement("div", "person-avatar", initials);
         avatar.setAttribute("aria-hidden", "true");
+
         const main = makeElement("div", "collaborator-main");
+
         main.append(
           makeElement("h2", "", person.name),
           makeElement(
@@ -748,17 +1293,24 @@
               person.availability.length
                 ? person.availability.join(", ")
                 : "Availability not listed"
-            ].filter(Boolean).join(" · ")
+            ]
+              .filter(Boolean)
+              .join(" · ")
           ),
-          makeElement("p", "", person.bio || "No bio provided.")
+          makeElement("p", "", person.bio || "No bio provided."),
+          makeElement(
+            "h3",
+            "card-section-label",
+            recommendationMode ? "Shared skills" : "Skills they bring"
+          )
         );
-        main.append(
-          makeElement("h3", "card-section-label", "Skills they bring")
-        );
+
         const skillTags = makeElement("div", "card-tags");
+
         person.skills.forEach((item) => {
           skillTags.append(makeElement("span", "tag-chip", item));
         });
+
         const interests = makeElement(
           "p",
           "app-help",
@@ -766,8 +1318,15 @@
             ? `Interested in ${person.interests.join(" · ")}`
             : "No interests listed."
         );
+
         main.append(skillTags, interests);
+
+        if (recommendationMode) {
+          main.append(makeElement("p", "fit-note", person.recommendationReason));
+        }
+
         const actions = makeElement("div", "collaborator-actions");
+
         actions.append(
           makeElement(
             "h3",
@@ -775,6 +1334,7 @@
             "Collaboration details"
           )
         );
+
         const detailButton = makeElement(
           "button",
           "button button-subtle",
@@ -787,6 +1347,7 @@
         const circleLink = makeElement("a", "button", "Explore circles");
         circleLink.href = "circles.html";
         circleLink.dataset.pageTransition = "";
+
         actions.append(
           makeElement(
             "p",
@@ -798,77 +1359,197 @@
           detailButton,
           circleLink
         );
+
+        if (recommendationMode && Number.isFinite(person.matchScore)) {
+          actions.insertBefore(
+            makeElement(
+              "p",
+              "collaborator-meta",
+              `${person.matchScore.toFixed(1)}% skill similarity`
+            ),
+            actions.children[1]
+          );
+        }
+
         card.append(avatar, main, actions);
         list.append(card);
       });
     }
 
+    // ------------------------------------------------------------
+    // FILTERS AND PROFILE LOADING
+    // ------------------------------------------------------------
+
     function populateFilters(items) {
       const currentSkill = skillFilter.value;
       const currentInterest = interestFilter.value;
-      const skills = [...new Set(items.flatMap((person) => person.skills || []))].sort();
-      const interests = [...new Set(items.flatMap((person) => person.interests || []))].sort();
+
+      const skills = [
+        ...new Set(items.flatMap((person) => person.skills || []))
+      ].sort();
+
+      const interests = [
+        ...new Set(items.flatMap((person) => person.interests || []))
+      ].sort();
+
       skillFilter.replaceChildren(new Option("Any skill", ""));
       interestFilter.replaceChildren(new Option("Any interest", ""));
-      skills.forEach((skill) => skillFilter.add(new Option(skill, skill)));
-      interests.forEach((interest) => interestFilter.add(new Option(interest, interest)));
+
+      skills.forEach((skill) => {
+        skillFilter.add(new Option(skill, skill));
+      });
+
+      interests.forEach((interest) => {
+        interestFilter.add(new Option(interest, interest));
+      });
+
       skillFilter.value = skills.includes(currentSkill) ? currentSkill : "";
-      interestFilter.value = interests.includes(currentInterest) ? currentInterest : "";
+      interestFilter.value = interests.includes(currentInterest)
+        ? currentInterest
+        : "";
     }
 
     async function loadProfiles(populateOptions = false) {
+      recommendationMode = false;
+      recommendationButton.setAttribute("aria-pressed", "false");
+      recommendationButton.textContent = "Show skill recommendations";
+
       if (!window.SyndeoAPI?.getToken()) {
         showLoginPrompt(list);
         return;
       }
+
       const currentRequest = ++requestNumber;
-      list.replaceChildren(makeElement("p", "app-help", "Loading profiles…"));
+
+      list.replaceChildren(
+        makeElement("p", "app-help", "Loading profiles…")
+      );
+
       resultCount.textContent = "";
+
       try {
         const data = await window.SyndeoAPI.getDiscoveryProfiles({
           search: search.value.trim(),
           skill: skillFilter.value,
           interest: interestFilter.value
         });
+
         if (currentRequest !== requestNumber) return;
+
         profiles = Array.isArray(data) ? data : [];
+
         profiles = profiles.map((person) => ({
           ...person,
           skills: Array.isArray(person.skills) ? person.skills : [],
-          interests: Array.isArray(person.interests) ? person.interests : [],
-          availability: Array.isArray(person.availability) ? person.availability : []
+          interests: Array.isArray(person.interests)
+            ? person.interests
+            : [],
+          availability: Array.isArray(person.availability)
+            ? person.availability
+            : []
         }));
-        if (populateOptions) populateFilters(profiles);
+
+        if (populateOptions) {
+          populateFilters(profiles);
+        }
+
         renderPeople();
         announce("", "");
       } catch (error) {
         if (currentRequest !== requestNumber) return;
+
         list.replaceChildren();
         resultCount.textContent = "";
         handleFeatureError(error, list);
       }
     }
 
+    async function loadRecommendations() {
+      clearTimeout(searchTimer);
+
+      if (!window.SyndeoAPI?.getToken()) {
+        showLoginPrompt(list);
+        return;
+      }
+
+      const currentRequest = ++requestNumber;
+      recommendationMode = true;
+      recommendationButton.setAttribute("aria-pressed", "true");
+      recommendationButton.disabled = true;
+      recommendationButton.textContent = "Loading recommendations…";
+      list.replaceChildren(
+        makeElement("p", "app-help", "Finding people with shared skills…")
+      );
+      resultCount.textContent = "";
+
+      try {
+        const data = await window.SyndeoAPI.getSkillRecommendations();
+        if (currentRequest !== requestNumber) return;
+
+        profiles = (Array.isArray(data) ? data : []).map((recommendation) => {
+          const sharedSkills = Array.isArray(recommendation.sharedSkills)
+            ? recommendation.sharedSkills
+            : [];
+          return {
+            ...recommendation,
+            skills: sharedSkills,
+            sharedSkills,
+            interests: [],
+            availability: [],
+            matchScore: Number(recommendation.score),
+            recommendationReason: recommendationReason(recommendation)
+          };
+        });
+
+        renderPeople();
+        announce("", "");
+      } catch (error) {
+        if (currentRequest !== requestNumber) return;
+
+        list.replaceChildren();
+        resultCount.textContent = "";
+        handleFeatureError(error, list);
+      } finally {
+        recommendationButton.disabled = false;
+        recommendationButton.textContent = recommendationMode
+          ? "Back to profile discovery"
+          : "Show skill recommendations";
+      }
+    }
+
     search.addEventListener("input", () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => loadProfiles(), 250);
+
+      searchTimer = setTimeout(() => {
+        loadProfiles();
+      }, 250);
     });
+
     skillFilter.addEventListener("change", () => loadProfiles());
     interestFilter.addEventListener("change", () => loadProfiles());
-
-    document
-      .querySelectorAll("[data-close-dialog]")
-      .forEach((button) => {
-        button.addEventListener("click", () => dialog.close());
-      });
-
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) dialog.close();
+    recommendationButton.addEventListener("click", () => {
+      if (recommendationMode) {
+        loadProfiles();
+      } else {
+        loadRecommendations();
+      }
     });
 
+    document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+      button.addEventListener("click", () => {
+        dialog.close();
+      });
+    });
+
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+
+    loadInvitations();
     loadProfiles(true);
   }
-
   // ============================================================
   // CIRCLES
   // ============================================================

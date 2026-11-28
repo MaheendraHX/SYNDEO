@@ -227,6 +227,43 @@ class JwtAuthenticationIntegrationTest {
     }
 
     @Test
+    void phaseTwoRecommendationAndInvitationEndpointsRequireAuthentication() {
+        assertEquals(
+                401,
+                requestEndpoint("/api/discovery/recommendations", null)
+                        .getStatusCode().value());
+        assertEquals(
+                401,
+                requestEndpoint("/api/invitations/incoming", null)
+                        .getStatusCode().value());
+        assertEquals(
+                401,
+                requestEndpoint("/api/invitations/outgoing", null)
+                        .getStatusCode().value());
+    }
+
+    @Test
+    void invalidInvitationRequestIsRejectedBeforeDatabaseMutation() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(jwtService.generateToken(42L));
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "http://localhost:" + port + "/api/invitations",
+                HttpMethod.POST,
+                new HttpEntity<>("""
+                        {
+                          "recipientUserId": 0,
+                          "circleId": 1
+                        }
+                        """, headers),
+                String.class);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("VALIDATION_ERROR"));
+    }
+
+    @Test
     void rejectsInactiveAndNonexistentUsers() {
         assertEquals(401, request(jwtService.generateToken(43L))
                 .getStatusCode().value());
@@ -245,6 +282,21 @@ class JwtAuthenticationIntegrationTest {
                 HttpMethod.GET,
                 new HttpEntity<>(headers),
                 Map.class);
+    }
+
+    private ResponseEntity<String> requestEndpoint(
+            String path,
+            String token) {
+        HttpHeaders headers = new HttpHeaders();
+        if (token != null) {
+            headers.setBearerAuth(token);
+        }
+
+        return restTemplate.exchange(
+                "http://localhost:" + port + path,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                String.class);
     }
 
     private String expiredToken() {

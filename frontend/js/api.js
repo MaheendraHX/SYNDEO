@@ -1,6 +1,6 @@
 
 (() => {
- const API_BASE_URL = "https://syndeo-jdhp.onrender.com/api";
+ const API_BASE_URL = "http://localhost:8080/api";
   const TOKEN_KEY = "syndeo.accessToken.v1";
 
   async function request(path, options = {}) {
@@ -91,6 +91,9 @@
       const query = params.toString();
       return request(`/discovery${query ? `?${query}` : ""}`);
     },
+    getSkillRecommendations() {
+      return request("/discovery/recommendations");
+    },
     getCircles() {
       return request("/circles");
     },
@@ -152,6 +155,32 @@
           body: JSON.stringify(updates)
         }
       );
+    },
+    createInvitation({ recipientUserId, circleId, projectId }) {
+      return request("/invitations", {
+        method: "POST",
+        body: JSON.stringify({ recipientUserId, circleId, projectId })
+      });
+    },
+
+    getIncomingInvitations() {
+      return request("/invitations/incoming");
+    },
+
+    getOutgoingInvitations() {
+      return request("/invitations/outgoing");
+    },
+
+    acceptInvitation(invitationId) {
+      return request(`/invitations/${encodeURIComponent(invitationId)}/accept`, {
+        method: "POST"
+      });
+    },
+
+    declineInvitation(invitationId) {
+      return request(`/invitations/${encodeURIComponent(invitationId)}/decline`, {
+        method: "POST"
+      });
     },
     getToken() {
       return sessionStorage.getItem(TOKEN_KEY);

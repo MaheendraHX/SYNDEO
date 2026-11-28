@@ -48,5 +48,6 @@ test-results/
 # Local backup of backend configuration
 backend/src/main/resources/application.properties.bak-*
 
-# Local backup of backend configuration
-backend/src/main/resources/application.properties.bak-*
+# Local snapshots and screenshot archives kept on this machine only
+backups/
+syndeo_screenshots_extracted.zip
