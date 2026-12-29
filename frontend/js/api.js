@@ -182,6 +182,21 @@
         method: "POST"
       });
     },
+    sendMessage({ recipientUserId, content }) {
+      return request("/messages", {
+        method: "POST",
+        body: JSON.stringify({ recipientUserId, content })
+      });
+    },
+
+    getInbox() {
+      return request("/messages/inbox");
+    },
+
+    getConversation(otherUserId) {
+      return request(`/messages/conversation/${encodeURIComponent(otherUserId)}`);
+    },
+
     getToken() {
       return sessionStorage.getItem(TOKEN_KEY);
     },

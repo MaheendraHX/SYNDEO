@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101010">
+  <title>Messages | SYNDEO</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/syndeo-mark.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="../css/app.css">
+  <script src="../js/page-transitions.js" defer></script>
+  <script src="../js/api.js" defer></script>
+  <script src="../js/app.js" defer></script>
+</head>
+<body class="app-shell" data-page="messages">
+  <header class="app-header">
+    <nav class="app-nav container" aria-label="Main navigation">
+      <a class="app-wordmark" href="../index.html" data-page-transition>SYNDEO<span>.</span></a>
+      <div class="app-nav-links">
+        <a href="dashboard.html" data-page-transition>Home</a>
+        <a href="profile.html" data-page-transition>My profile</a>
+        <a href="discover.html" data-page-transition>Discover</a>
+        <a href="circles.html" data-page-transition>Circles</a>
+        <a href="projects.html" data-page-transition>Projects</a>
+        <a href="messages.html" aria-current="page">Messages</a>
+        <a href="about.html" data-page-transition>About</a>
+        <a href="../index.html" data-page-transition>Back to SYNDEO</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="app-main">
+    <header class="app-heading">
+      <p class="eyebrow">DIRECT MESSAGES</p>
+      <h1>Messages</h1>
+      <p>Send and read direct messages with other SYNDEO members.</p>
+    </header>
+
+    <div class="app-message" id="app-message" role="status" aria-live="polite"></div>
+
+    <section class="app-section" aria-labelledby="send-message-title">
+      <h2 id="send-message-title">Send a message</h2>
+      <form id="message-form" class="message-composer">
+        <div class="message-composer-fields">
+          <label class="app-field" for="message-recipient">
+            <span>Recipient</span>
+            <input id="message-recipient" name="recipientId" type="number" min="1" list="recipient-options" required placeholder="User ID or pick a member">
+            <datalist id="recipient-options"></datalist>
+          </label>
+          <label class="app-field" for="message-content">
+            <span>Message</span>
+            <textarea id="message-content" name="content" maxlength="2000" required placeholder="Write a message..."></textarea>
+          </label>
+        </div>
+        <div class="message-composer-actions">
+          <span class="app-help" id="message-composer-help">Tip: pick a member from the suggestions, or type a user ID.</span>
+          <button class="button message-send-button" type="submit">Send</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="app-section" aria-labelledby="inbox-title">
+      <div class="circle-toolbar">
+        <h2 id="inbox-title">Inbox</h2>
+        <p id="inbox-summary" class="app-help"></p>
+      </div>
+      <div id="message-list" class="message-thread"></div>
+    </section>
+
+    <section class="app-section" id="conversation-section" hidden aria-labelledby="conversation-title">
+      <div class="circle-toolbar">
+        <h2 id="conversation-title">Conversation</h2>
+        <button class="button button-subtle" id="close-conversation" type="button">Close</button>
+      </div>
+      <div id="conversation-list" class="message-thread"></div>
+    </section>
+  </main>
+
+  <footer class="site-credit">
+    <span>An OOP Project · KTU · Group 8</span>
+    <a href="about.html" data-page-transition>About SYNDEO</a>
+  </footer>
+</body>
+</html>

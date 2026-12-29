@@ -2202,6 +2202,223 @@
     await loadProjects();
   }
 
+  function setupMessages() {
+    const list = document.querySelector("#message-list");
+    if (!list) return;
+
+    const form = document.querySelector("#message-form");
+    const recipientInput = document.querySelector("#message-recipient");
+    const contentInput = document.querySelector("#message-content");
+    const recipientOptions = document.querySelector("#recipient-options");
+    const inboxSummary = document.querySelector("#inbox-summary");
+    const conversationSection = document.querySelector("#conversation-section");
+    const conversationList = document.querySelector("#conversation-list");
+    const conversationTitle = document.querySelector("#conversation-title");
+    const closeConversation = document.querySelector("#close-conversation");
+
+    let currentUserId = null;
+    let currentConversationUserId = null;
+
+    function avatarFor(name) {
+      const avatar = makeElement("div", "message-avatar");
+      avatar.textContent = initialsFor(name || "?");
+      return avatar;
+    }
+
+    async function ensureCurrentUser() {
+      if (currentUserId) return currentUserId;
+      try {
+        const profile = await window.SyndeoAPI.getMyProfile();
+        currentUserId = profile?.userId || null;
+      } catch (error) {
+        currentUserId = null;
+      }
+      return currentUserId;
+    }
+
+    async function populateRecipients() {
+      if (!recipientOptions) return;
+      try {
+        const profiles = await window.SyndeoAPI.getDiscoveryProfiles();
+        recipientOptions.replaceChildren();
+        if (!Array.isArray(profiles)) return;
+        profiles.forEach((profile) => {
+          const option = document.createElement("option");
+          option.value = String(profile.id);
+          option.label = `${profile.name || "SYNDEO member"} (ID ${profile.id})`;
+          recipientOptions.append(option);
+        });
+      } catch (error) {
+        // Recipient suggestions are optional; keep the manual ID input.
+      }
+    }
+
+    function renderInbox(messages) {
+      list.replaceChildren();
+      if (!Array.isArray(messages) || messages.length === 0) {
+        list.append(makeElement("p", "app-help", "No messages yet."));
+        if (inboxSummary) inboxSummary.textContent = "";
+        return;
+      }
+      const unreadCount = messages.filter((item) => !item.readAt).length;
+      if (inboxSummary) {
+        inboxSummary.textContent =
+          unreadCount > 0
+            ? `${unreadCount} unread of ${messages.length} messages`
+            : `${messages.length} messages`;
+      }
+      messages.forEach((messageItem) => {
+        const card = makeElement("article", "message-card");
+        if (!messageItem.readAt) card.classList.add("is-unread");
+
+        card.append(avatarFor(messageItem.senderName || "SYNDEO member"));
+
+        const body = makeElement("div", "message-body");
+        body.append(
+          makeElement("h4", "", messageItem.senderName || "SYNDEO member")
+        );
+        const meta = makeElement(
+          "p",
+          "collaborator-meta",
+          `From user ${messageItem.senderUserId}`
+        );
+        body.append(meta);
+        body.append(makeElement("p", "", messageItem.content));
+        const time = document.createElement("time");
+        time.dateTime = messageItem.createdAt;
+        time.textContent = new Date(messageItem.createdAt).toLocaleString();
+        body.append(time);
+        card.append(body);
+
+        const actions = makeElement("div", "message-actions");
+        if (!messageItem.readAt) {
+          const dot = makeElement("span", "message-unread-dot");
+          dot.setAttribute("aria-label", "Unread");
+          actions.append(dot);
+        }
+        const openButton = makeElement("button", "button button-subtle", "Open");
+        openButton.type = "button";
+        openButton.addEventListener("click", () => {
+          openConversation(
+            messageItem.senderUserId,
+            messageItem.senderName || "SYNDEO member"
+          );
+        });
+        actions.append(openButton);
+        card.append(actions);
+
+        list.append(card);
+      });
+    }
+
+    async function loadInbox() {
+      try {
+        const messages = await window.SyndeoAPI.getInbox();
+        renderInbox(messages);
+      } catch (error) {
+        handleFeatureError(error, list);
+      }
+    }
+
+    function renderConversation(messages) {
+      if (!conversationList) return;
+      conversationList.replaceChildren();
+      if (!Array.isArray(messages) || messages.length === 0) {
+        conversationList.append(
+          makeElement("p", "app-help", "No messages in this conversation yet.")
+        );
+        return;
+      }
+      messages.forEach((messageItem) => {
+        const isMine =
+          currentUserId !== null &&
+          Number(messageItem.senderUserId) === Number(currentUserId);
+        const row = makeElement(
+          "div",
+          `message-bubble-row${isMine ? " mine" : ""}`
+        );
+        const bubble = makeElement(
+          "div",
+          `message-bubble ${isMine ? "mine" : "theirs"}`
+        );
+        bubble.textContent = messageItem.content;
+        const meta = makeElement(
+          "div",
+          "message-bubble-meta",
+          new Date(messageItem.createdAt).toLocaleString()
+        );
+        const wrap = makeElement("div", "");
+        wrap.append(bubble, meta);
+        row.append(wrap);
+        conversationList.append(row);
+      });
+      conversationList.scrollTop = conversationList.scrollHeight;
+    }
+
+    async function openConversation(otherUserId, otherName) {
+      currentConversationUserId = otherUserId;
+      if (conversationTitle) {
+        conversationTitle.textContent = `Conversation with ${
+          otherName || `user ${otherUserId}`
+        }`;
+      }
+      if (recipientInput) recipientInput.value = String(otherUserId);
+      if (conversationSection) conversationSection.hidden = false;
+      try {
+        const messages = await window.SyndeoAPI.getConversation(otherUserId);
+        renderConversation(messages);
+        await loadInbox();
+      } catch (error) {
+        if (conversationList) handleFeatureError(error, conversationList);
+      }
+    }
+
+    if (closeConversation && conversationSection) {
+      closeConversation.addEventListener("click", () => {
+        conversationSection.hidden = true;
+        currentConversationUserId = null;
+      });
+    }
+
+    if (form) {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const submitButton = form.querySelector('[type="submit"]');
+        submitButton.disabled = true;
+        try {
+          await window.SyndeoAPI.sendMessage({
+            recipientUserId: Number(recipientInput.value),
+            content: String(contentInput.value).trim()
+          });
+          form.reset();
+          if (currentConversationUserId !== null && recipientInput) {
+            recipientInput.value = String(currentConversationUserId);
+          }
+          announce("Message sent.", "success");
+          await loadInbox();
+          if (currentConversationUserId !== null) {
+            const messages = await window.SyndeoAPI.getConversation(
+              currentConversationUserId
+            );
+            renderConversation(messages);
+          }
+        } catch (error) {
+          announce(error?.message || "Could not send the message.", "error");
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+    }
+
+    (async () => {
+      await ensureCurrentUser();
+      await populateRecipients();
+      await loadInbox();
+    })();
+  }
+
+
   // ============================================================
   // INITIALIZE THE PAGE FEATURES
   // ============================================================
@@ -2212,4 +2429,5 @@
   setupCircles();
   setupProjects();
   setupDashboard();
+  setupMessages();
 })();
