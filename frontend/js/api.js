@@ -56,22 +56,10 @@
   }
 
   window.SyndeoAPI = Object.freeze({
-    login(email, password) {
-      return request("/auth/login", {
+    googleLogin(idToken) {
+      return request("/auth/google", {
         method: "POST",
-        body: JSON.stringify({ email, password })
-      });
-    },
-
-    register({ email, password, displayName, accountType }) {
-      return request("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({
-          email,
-          password,
-          displayName,
-          accountType
-        })
+        body: JSON.stringify({ idToken })
       });
     },
     getMyProfile() {

@@ -1,117 +1,95 @@
+(() => {
+  const messageElement = document.querySelector("#auth-message");
+  const buttonContainer = document.querySelector("#google-signin-button");
+  const configHint = document.querySelector("#auth-config-hint");
 
-const loginForm = document.querySelector("#login-form");
-const loginMessage = document.querySelector("#login-message");
+  function showMessage(text, isError = false) {
+    if (!messageElement) return;
+    messageElement.textContent = text;
+    messageElement.dataset.state = isError ? "error" : "success";
+    messageElement.hidden = !text;
+  }
 
-const registerForm = document.querySelector("#register-form");
-const registerMessage = document.querySelector("#register-message");
+  function getGoogleClientId() {
+    return (window.SYNDEO_CONFIG && window.SYNDEO_CONFIG.googleClientId) || "";
+  }
 
-function showMessage(element, message, isError = false) {
-  if (!element) return;
+  function isPlaceholderClientId(clientId) {
+    return !clientId || clientId === "YOUR_GOOGLE_CLIENT_ID";
+  }
 
-  element.textContent = message;
-  element.dataset.state = isError ? "error" : "success";
-}
+  async function handleCredentialResponse(response) {
+    if (!response || !response.credential) {
+      showMessage("Google did not return a sign-in token. Please try again.", true);
+      return;
+    }
 
-function setSubmitting(form, submitting) {
-  const button = form.querySelector('button[type="submit"]');
-  if (button) button.disabled = submitting;
-}
-
-// Login
-if (loginForm && loginMessage) {
-  loginForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-
-    if (!loginForm.reportValidity()) return;
-
-    const submitButton = loginForm.querySelector('button[type="submit"]');
-    const originalText = submitButton?.textContent;
-
-    setSubmitting(loginForm, true);
-    showMessage(loginMessage, "Signing you in…");
+    showMessage("Signing you in with Google…");
 
     try {
-      const email = loginForm.elements.email.value.trim();
-      const password = loginForm.elements.password.value;
+      const result = await window.SyndeoAPI.googleLogin(response.credential);
 
-      const result = await window.SyndeoAPI.login(email, password);
-
-      if (!result.accessToken) {
+      if (!result || !result.accessToken) {
         throw new Error("The server did not return an access token.");
       }
 
       window.SyndeoAPI.saveToken(result.accessToken);
-      showMessage(loginMessage, "Login successful. Opening SYNDEO…");
+      showMessage("Sign-in successful. Opening SYNDEO…");
 
       window.location.href = "dashboard.html";
     } catch (error) {
       window.SyndeoAPI.clearToken();
       showMessage(
-        loginMessage,
-        error.message || "Login failed. Please try again.",
+        error?.message || "Google sign-in failed. Please try again.",
         true
       );
-    } finally {
-      setSubmitting(loginForm, false);
-      if (submitButton && originalText) {
-        submitButton.textContent = originalText;
-      }
-    }
-  });
-}
-
-// Registration
-if (registerForm && registerMessage) {
-  const passwordInput = registerForm.elements.password;
-  const confirmPasswordInput = registerForm.elements.confirmPassword;
-
-  function validatePasswords() {
-    if (confirmPasswordInput.value &&
-        passwordInput.value !== confirmPasswordInput.value) {
-      confirmPasswordInput.setCustomValidity("Passwords do not match.");
-    } else {
-      confirmPasswordInput.setCustomValidity("");
     }
   }
 
-  passwordInput.addEventListener("input", validatePasswords);
-  confirmPasswordInput.addEventListener("input", validatePasswords);
+  function initializeGoogleSignIn() {
+    const clientId = getGoogleClientId();
 
-  registerForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-
-    validatePasswords();
-    if (!registerForm.reportValidity()) return;
-
-    setSubmitting(registerForm, true);
-    showMessage(registerMessage, "Creating your account…");
-
-    try {
-      const result = await window.SyndeoAPI.register({
-        displayName: registerForm.elements.fullName.value.trim(),
-        email: registerForm.elements.email.value.trim(),
-        password: passwordInput.value,
-        accountType: registerForm.elements.accountType.value
-      });
-
+    if (isPlaceholderClientId(clientId)) {
+      if (configHint) {
+        configHint.hidden = false;
+      }
       showMessage(
-        registerMessage,
-        result.message || "Account created successfully. Please sign in."
-      );
-
-      registerForm.reset();
-
-      window.setTimeout(() => {
-        window.location.href = "login.html";
-      }, 1200);
-    } catch (error) {
-      showMessage(
-        registerMessage,
-        error.message || "Registration failed. Please try again.",
+        "Google sign-in is not configured yet. Set your Google Client ID in frontend/js/config.js.",
         true
       );
-    } finally {
-      setSubmitting(registerForm, false);
+      return;
     }
-  });
-}
+
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+      window.setTimeout(initializeGoogleSignIn, 100);
+      return;
+    }
+
+    try {
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: handleCredentialResponse,
+        auto_select: false,
+        cancel_on_tap_outside: true
+      });
+
+      if (buttonContainer) {
+        window.google.accounts.id.renderButton(buttonContainer, {
+          theme: "outline",
+          size: "large",
+          type: "standard",
+          shape: "rectangular",
+          text: "signin_with",
+          logo_alignment: "left"
+        });
+      }
+
+      showMessage("");
+    } catch (error) {
+      console.error("Could not initialize Google sign-in.", error);
+      showMessage("Google sign-in could not be initialized.", true);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", initializeGoogleSignIn);
+})();

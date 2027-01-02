@@ -1,14 +1,9 @@
-
 package com.syndeo.backend.controller;
 
-import com.syndeo.backend.dto.LoginRequest;
+import com.syndeo.backend.dto.GoogleLoginRequest;
 import com.syndeo.backend.dto.LoginResponse;
-import com.syndeo.backend.dto.RegisterRequest;
-import com.syndeo.backend.dto.RegisterResponse;
-import com.syndeo.backend.service.AuthService;
-import com.syndeo.backend.service.AuthenticationService;
+import com.syndeo.backend.service.GoogleAuthenticationService;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,32 +14,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/auth")
 public class AuthController {
 
-    private final AuthService authService;
-    private final AuthenticationService authenticationService;
+    private final GoogleAuthenticationService googleAuthenticationService;
 
     public AuthController(
-            AuthService authService,
-            AuthenticationService authenticationService) {
-        this.authService = authService;
-        this.authenticationService = authenticationService;
+            GoogleAuthenticationService googleAuthenticationService) {
+        this.googleAuthenticationService = googleAuthenticationService;
     }
 
-    @PostMapping("/register")
-    public ResponseEntity<RegisterResponse> register(
-            @Valid @RequestBody RegisterRequest request) {
+    @PostMapping("/google")
+    public ResponseEntity<LoginResponse> google(
+            @Valid @RequestBody GoogleLoginRequest request) {
 
-        RegisterResponse response = authService.register(request);
-
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
-    }
-
-    @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(
-            @Valid @RequestBody LoginRequest request) {
-
-        LoginResponse response = authenticationService.login(request);
+        LoginResponse response =
+                googleAuthenticationService.login(request);
 
         return ResponseEntity.ok(response);
     }

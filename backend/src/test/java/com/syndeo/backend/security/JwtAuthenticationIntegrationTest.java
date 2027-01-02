@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "SYNDEO_JWT_SECRET=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                "SYNDEO_GOOGLE_CLIENT_ID=dummy-google-client-id",
                 "SYNDEO_JWT_EXPIRATION_MS=900000",
                 "spring.datasource.url=jdbc:h2:mem:jwt-auth;MODE=MySQL;DB_CLOSE_DELAY=-1",
                 "spring.datasource.username=sa",
@@ -123,7 +124,7 @@ class JwtAuthenticationIntegrationTest {
         headers.setAccessControlRequestHeaders(List.of("content-type"));
 
         ResponseEntity<String> response = restTemplate.exchange(
-                "http://localhost:" + port + "/api/auth/register",
+                "http://localhost:" + port + "/api/auth/google",
                 HttpMethod.OPTIONS,
                 new HttpEntity<>(headers),
                 String.class);
@@ -149,7 +150,7 @@ class JwtAuthenticationIntegrationTest {
         headers.setAccessControlRequestHeaders(List.of("content-type"));
 
         ResponseEntity<String> response = restTemplate.exchange(
-                "http://localhost:" + port + "/api/auth/register",
+                "http://localhost:" + port + "/api/auth/google",
                 HttpMethod.OPTIONS,
                 new HttpEntity<>(headers),
                 String.class);
@@ -163,27 +164,32 @@ class JwtAuthenticationIntegrationTest {
         headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
 
         ResponseEntity<String> response = restTemplate.exchange(
-                "http://localhost:" + port + "/api/auth/register",
+                "http://localhost:" + port + "/api/auth/google",
                 HttpMethod.POST,
                 new HttpEntity<>("""
                 {
-                  "email": "not-an-email",
-                  "password": "short",
-                  "displayName": "",
-                  "accountType": ""
+                  "idToken": ""
                 }
                 """, headers),
                 String.class);
 
         assertEquals(400, response.getStatusCode().value());
-        assertTrue(response.getBody().contains("VALIDATION_ERROR"));
+        assertTrue(response.getBody().contains("INVALID_ARGUMENT"));
     }
 
     @Test
-    void loginIsPublicWithoutJwtAndRejectsInvalidCredentials() {
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                "http://localhost:" + port + "/api/auth/login",
-                new LoginRequest("unknown@example.com", "IncorrectPassword123!"),
+    void googleAuthIsPublicWithoutJwtAndRejectsInvalidToken() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "http://localhost:" + port + "/api/auth/google",
+                HttpMethod.POST,
+                new HttpEntity<>("""
+                {
+                  "idToken": "not-a-google-token"
+                }
+                """, headers),
                 String.class);
 
         assertEquals(401, response.getStatusCode().value());
@@ -199,24 +205,7 @@ class JwtAuthenticationIntegrationTest {
         assertEquals(true, validResponse.getBody().get("authenticated"));
     }
 
-    @Test
-    void acceptsTokenIssuedByLoginThroughSameConfigurationAndDatabase()
-            throws Exception {
-        ResponseEntity<LoginResponse> loginResponse = restTemplate.postForEntity(
-                "http://localhost:" + port + "/api/auth/login",
-                new LoginRequest("jwt-test@example.com", "TestPassword123!"),
-                LoginResponse.class);
 
-        assertEquals(200, loginResponse.getStatusCode().value());
-        assertEquals(42L, loginResponse.getBody().userId());
-        assertEquals("Bearer", loginResponse.getBody().tokenType());
-
-        ResponseEntity<Map> protectedResponse =
-                request(loginResponse.getBody().accessToken());
-        assertEquals(200, protectedResponse.getStatusCode().value());
-        assertEquals(42, protectedResponse.getBody().get("userId"));
-        assertEquals(true, protectedResponse.getBody().get("authenticated"));
-    }
 
     @Test
     void rejectsMissingMalformedInvalidSignatureAndExpiredTokens() {
