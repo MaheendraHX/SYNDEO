@@ -10,13 +10,24 @@ public class AuthenticationService extends GoogleAuthenticationService {
             JdbcTemplate jdbcTemplate,
             JwtService jwtService) {
         super(jdbcTemplate, jwtService,
-                new GoogleIdTokenVerifierAdapter(""));
+                new GoogleIdTokenVerifierAdapter(""),
+                new GoogleUserAccountService(jdbcTemplate));
     }
 
     public AuthenticationService(
             JdbcTemplate jdbcTemplate,
             JwtService jwtService,
             GoogleIdentityVerifier googleIdentityVerifier) {
-        super(jdbcTemplate, jwtService, googleIdentityVerifier);
+        super(jdbcTemplate, jwtService, googleIdentityVerifier,
+                new GoogleUserAccountService(jdbcTemplate));
+    }
+
+    public AuthenticationService(
+            JdbcTemplate jdbcTemplate,
+            JwtService jwtService,
+            GoogleIdentityVerifier googleIdentityVerifier,
+            GoogleUserAccountService googleUserAccountService) {
+        super(jdbcTemplate, jwtService, googleIdentityVerifier,
+                googleUserAccountService);
     }
 }
